@@ -198,3 +198,75 @@ export function serializeIpynb(cells: ParsedNotebookCell[]): string {
     2
   );
 }
+
+export function serializeNotebookAsPy(cells: ParsedNotebookCell[]): string {
+  const sections: string[] = [];
+  for (const cell of cells) {
+    if (cell.kind === 'markdown') {
+      const commented = cell.source
+        .split('\n')
+        .map((line) => `# ${line}`)
+        .join('\n');
+      sections.push(`# %% [markdown]\n${commented}`);
+    } else {
+      sections.push(`# %%\n${cell.source}`);
+    }
+  }
+  return `${sections.join('\n\n')}\n`;
+}
+
+export interface OutlineItem {
+  cellId: string;
+  level: number;
+  text: string;
+}
+
+export function extractNotebookOutline(
+  cells: Array<{ id: string; kind: NotebookCellKind; sourceText: string }>
+): OutlineItem[] {
+  const items: OutlineItem[] = [];
+  for (const cell of cells) {
+    if (cell.kind !== 'markdown') continue;
+    for (const line of cell.sourceText.split('\n')) {
+      const m = line.match(/^(#{1,3})\s+(.+)$/);
+      if (m) {
+        items.push({
+          cellId: cell.id,
+          level: m[1].length,
+          text: m[2].replace(/[*`]/g, '').trim(),
+        });
+      }
+    }
+  }
+  return items;
+}
+
+export function getSnippetForDataFile(filename: string): string {
+  const path = `/content/${filename}`;
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.csv')) {
+    return `import pandas as pd\ndf = pd.read_csv("${path}")\ndf.head()`;
+  }
+  if (lower.endsWith('.tsv')) {
+    return `import pandas as pd\ndf = pd.read_csv("${path}", sep="\\t")\ndf.head()`;
+  }
+  if (lower.endsWith('.json')) {
+    return `import json\nwith open("${path}", "r", encoding="utf-8") as f:\n    data = json.load(f)\ndata`;
+  }
+  if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
+    return `from PIL import Image\nimg = Image.open("${path}")\nprint("Image size:", img.size, "mode:", img.mode)\nimg`;
+  }
+  if (lower.endsWith('.npy')) {
+    return `import numpy as np\narr = np.load("${path}")\narr`;
+  }
+  if (lower.endsWith('.txt') || lower.endsWith('.md')) {
+    return `with open("${path}", "r", encoding="utf-8") as f:\n    text = f.read()\nprint(text[:500])`;
+  }
+  return `with open("${path}", "rb") as f:\n    raw = f.read()\nprint("Bytes loaded:", len(raw))`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}

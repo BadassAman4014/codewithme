@@ -59,6 +59,15 @@ export interface NotebookCellView {
   outputs: CellOutput[];
 }
 
+export interface RoomAsset {
+  name: string;
+  mime: string;
+  size: number;
+  base64: string;
+  uploadedBy: string;
+  uploadedAt: number;
+}
+
 export interface RoomFile {
   id: string;
   name: string;
@@ -115,6 +124,7 @@ export function useRoom({
   const [hostActiveFileId, setHostActiveFileId] = useState<string | null>(null);
   const [files, setFiles] = useState<RoomFile[]>([]);
   const [activeFileId, setActiveFileId] = useState<string>('main');
+  const [assets, setAssets] = useState<RoomAsset[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
   const [handRaised, setHandRaised] = useState(false);
@@ -239,6 +249,7 @@ export function useRoom({
   useEffect(() => {
     const meta = doc.getMap<unknown>('meta');
     const filesMap = doc.getMap<Y.Map<unknown>>('files');
+    const assetsMap = doc.getMap<RoomAsset>('assets');
     const chatArray = doc.getArray<ChatMessage>('chat');
 
     const syncMeta = () => {
@@ -315,17 +326,31 @@ export function useRoom({
       setChatMessages(chatArray.toArray());
     };
 
+    const syncAssets = () => {
+      const list: RoomAsset[] = [];
+      assetsMap.forEach((value) => {
+        if (value && typeof value.name === 'string' && typeof value.base64 === 'string') {
+          list.push(value);
+        }
+      });
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      setAssets(list);
+    };
+
     syncMeta();
     syncFiles();
+    syncAssets();
     syncChat();
 
     meta.observe(syncMeta);
     filesMap.observeDeep(syncFiles);
+    assetsMap.observe(syncAssets);
     chatArray.observe(syncChat);
 
     return () => {
       meta.unobserve(syncMeta);
       filesMap.unobserveDeep(syncFiles);
+      assetsMap.unobserve(syncAssets);
       chatArray.unobserve(syncChat);
     };
   }, [doc, roomId]);
@@ -540,14 +565,16 @@ export function useRoom({
   );
 
   const addNotebookCell = useCallback(
-    (fileId: string, kind: NotebookCellKind, atIndex?: number) => {
+    (fileId: string, kind: NotebookCellKind, atIndex?: number, initialSource = '') => {
       const yCells = getNotebookCellsArray(fileId);
       if (!yCells) return null;
       const id = generateCellId();
       const cellMap = new Y.Map<unknown>();
       cellMap.set('id', id);
       cellMap.set('kind', kind);
-      cellMap.set('source', new Y.Text());
+      const ySource = new Y.Text();
+      if (initialSource) ySource.insert(0, initialSource);
+      cellMap.set('source', ySource);
       cellMap.set('executionCount', null);
       cellMap.set('outputsJson', '[]');
       const insertAt =
@@ -638,6 +665,92 @@ export function useRoom({
       });
     },
     [doc, getNotebookCellsArray]
+  );
+
+  const clearNotebookCellOutputs = useCallback(
+    (fileId: string, cellId: string) => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells) return;
+      for (let i = 0; i < yCells.length; i++) {
+        const c = yCells.get(i);
+        if (c.get('id') === cellId) {
+          doc.transact(() => {
+            c.set('executionCount', null);
+            c.set('outputsJson', '[]');
+          });
+          break;
+        }
+      }
+    },
+    [doc, getNotebookCellsArray]
+  );
+
+  const duplicateNotebookCell = useCallback(
+    (fileId: string, cellId: string) => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells) return;
+      for (let i = 0; i < yCells.length; i++) {
+        const current = yCells.get(i);
+        if (current.get('id') === cellId) {
+          const clone = new Y.Map<unknown>();
+          clone.set('id', generateCellId());
+          clone.set('kind', current.get('kind'));
+          const srcClone = new Y.Text();
+          const prevSrc = current.get('source');
+          if (prevSrc instanceof Y.Text && prevSrc.length > 0) {
+            srcClone.insert(0, prevSrc.toString());
+          }
+          clone.set('source', srcClone);
+          clone.set('executionCount', null);
+          clone.set('outputsJson', '[]');
+          yCells.insert(i + 1, [clone]);
+          break;
+        }
+      }
+    },
+    [getNotebookCellsArray]
+  );
+
+  const convertNotebookCellKind = useCallback(
+    (fileId: string, cellId: string) => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells) return;
+      for (let i = 0; i < yCells.length; i++) {
+        const c = yCells.get(i);
+        if (c.get('id') === cellId) {
+          const nextKind = c.get('kind') === 'markdown' ? 'code' : 'markdown';
+          doc.transact(() => {
+            c.set('kind', nextKind);
+            if (nextKind === 'markdown') {
+              c.set('executionCount', null);
+              c.set('outputsJson', '[]');
+            }
+          });
+          break;
+        }
+      }
+    },
+    [doc, getNotebookCellsArray]
+  );
+
+  const upsertAsset = useCallback(
+    (asset: Omit<RoomAsset, 'uploadedBy' | 'uploadedAt'>) => {
+      const assetsMap = doc.getMap<RoomAsset>('assets');
+      assetsMap.set(asset.name, {
+        ...asset,
+        uploadedBy: effectiveProfile.name,
+        uploadedAt: Date.now(),
+      });
+    },
+    [doc, effectiveProfile.name]
+  );
+
+  const deleteAsset = useCallback(
+    (name: string) => {
+      const assetsMap = doc.getMap<RoomAsset>('assets');
+      assetsMap.delete(name);
+    },
+    [doc]
   );
 
   const getExportableFileContent = useCallback((file: RoomFile): string => {
@@ -758,9 +871,15 @@ export function useRoom({
     addNotebookCell,
     deleteNotebookCell,
     moveNotebookCell,
+    duplicateNotebookCell,
+    convertNotebookCellKind,
     setNotebookCellOutputs,
+    clearNotebookCellOutputs,
     clearAllNotebookOutputs,
     getExportableFileContent,
+    assets,
+    upsertAsset,
+    deleteAsset,
     deleteFile,
     setFileLanguage,
     renameFile,

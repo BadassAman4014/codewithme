@@ -370,6 +370,7 @@ function RoomWorkspace({
                   fileId={room.activeFile.id}
                   fileName={room.activeFile.name}
                   cells={room.activeFile.cells ?? []}
+                  assets={room.assets}
                   awareness={room.awareness}
                   canEdit={room.canEdit}
                   darkMode={darkMode}
@@ -377,14 +378,21 @@ function RoomWorkspace({
                   kernelState={kernelState}
                   kernelMessage={kernelMessage}
                   exportContent={room.getExportableFileContent(room.activeFile)}
-                  onAddCell={(kind, atIndex) => room.addNotebookCell(room.activeFile!.id, kind, atIndex)}
+                  onAddCell={(kind, atIndex, initialSource) =>
+                    room.addNotebookCell(room.activeFile!.id, kind, atIndex, initialSource)
+                  }
                   onDeleteCell={(cellId) => room.deleteNotebookCell(room.activeFile!.id, cellId)}
                   onMoveCell={(cellId, dir) => room.moveNotebookCell(room.activeFile!.id, cellId, dir)}
+                  onDuplicateCell={(cellId) => room.duplicateNotebookCell(room.activeFile!.id, cellId)}
+                  onConvertCellKind={(cellId) => room.convertNotebookCellKind(room.activeFile!.id, cellId)}
                   onSetCellOutputs={(cellId, outputs, count) =>
                     room.setNotebookCellOutputs(room.activeFile!.id, cellId, outputs, count)
                   }
+                  onClearCellOutputs={(cellId) => room.clearNotebookCellOutputs(room.activeFile!.id, cellId)}
                   onClearOutputs={() => room.clearAllNotebookOutputs(room.activeFile!.id)}
                   onImportNotebook={(name, parsedCells) => room.createNotebook(name, parsedCells)}
+                  onUpsertAsset={room.upsertAsset}
+                  onDeleteAsset={room.deleteAsset}
                 />
               ) : (
                 <EditorPane
