@@ -1,0 +1,361 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   VS Code Basic Theme Tokens (Light+ default on :root, Dark+ on .dark)
+   ========================================================================== */
+:root {
+  color-scheme: light;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  /* Light+ Surfaces */
+  --vscode-shell: #f3f3f3;
+  --vscode-editor: #ffffff;
+  --vscode-panel: #f8f8f8;
+  --vscode-input: #ffffff;
+  --vscode-hover: #e8e8e8;
+  --vscode-active-row: rgba(0, 95, 184, 0.08);
+  --vscode-border: #e5e5e5;
+  --vscode-border-strong: #cecece;
+  --vscode-modal-border: #c8c8c8;
+  --vscode-scrim: rgba(0, 0, 0, 0.35);
+
+  /* Light+ Foreground */
+  --vscode-fg: #1f1f1f;
+  --vscode-fg-strong: #000000;
+  --vscode-fg-muted: #616161;
+  --vscode-fg-subtle: #767676;
+  --vscode-placeholder: #8e8e8e;
+
+  /* Light+ Accent (Single VS Code Blue) */
+  --vscode-accent: #005fb8;
+  --vscode-accent-bar: #005fb8;
+  --vscode-accent-hover: #00509e;
+  --vscode-accent-soft: rgba(0, 95, 184, 0.12);
+  --vscode-accent-fg: #ffffff;
+
+  /* Semantic (Restrained) */
+  --vscode-success: #008060;
+  --vscode-success-alt: #1a7f37;
+  --vscode-warning: #9a6700;
+  --vscode-error: #cd3131;
+
+  /* Status Bar */
+  --vscode-statusbar-idle-bg: #f3f3f3;
+  --vscode-statusbar-idle-fg: #424242;
+
+  /* Scrollbar */
+  --vscode-scrollbar: rgba(100, 100, 100, 0.32);
+  --vscode-scrollbar-hover: rgba(100, 100, 100, 0.55);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Dark+ Surfaces */
+  --vscode-shell: #181818;
+  --vscode-editor: #1f1f1f;
+  --vscode-panel: #252526;
+  --vscode-input: #313131;
+  --vscode-hover: #2a2d2e;
+  --vscode-active-row: rgba(0, 120, 212, 0.14);
+  --vscode-border: #2b2b2b;
+  --vscode-border-strong: #3c3c3c;
+  --vscode-modal-border: #454545;
+  --vscode-scrim: rgba(0, 0, 0, 0.58);
+
+  /* Dark+ Foreground */
+  --vscode-fg: #cccccc;
+  --vscode-fg-strong: #ffffff;
+  --vscode-fg-muted: #9d9d9d;
+  --vscode-fg-subtle: #6e7681;
+  --vscode-placeholder: #7a7a7a;
+
+  /* Dark+ Accent (Single VS Code Blue) */
+  --vscode-accent: #0078d4;
+  --vscode-accent-bar: #007acc;
+  --vscode-accent-hover: #1c8cd9;
+  --vscode-accent-soft: rgba(0, 120, 212, 0.16);
+  --vscode-accent-fg: #ffffff;
+
+  /* Semantic (Restrained) */
+  --vscode-success: #4ec9b0;
+  --vscode-success-alt: #3fb950;
+  --vscode-warning: #cca700;
+  --vscode-error: #f14c4c;
+
+  /* Status Bar */
+  --vscode-statusbar-idle-bg: #181818;
+  --vscode-statusbar-idle-fg: #9d9d9d;
+
+  /* Scrollbar */
+  --vscode-scrollbar: rgba(121, 121, 121, 0.38);
+  --vscode-scrollbar-hover: rgba(121, 121, 121, 0.62);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    font-family: var(--font-sans);
+    background-color: var(--vscode-editor);
+    color: var(--vscode-fg);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  ::selection {
+    background-color: var(--vscode-accent-soft);
+  }
+
+  button,
+  select,
+  input,
+  textarea {
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--vscode-accent);
+    outline-offset: -1px;
+  }
+}
+
+@layer components {
+/* ==========================================================================
+   Modular Type Scale
+   ========================================================================== */
+.type-display {
+  font-size: clamp(2rem, 3.2vw, 2.5rem); /* 32px -> 40px */
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: var(--vscode-fg-strong);
+}
+
+.type-h2 {
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--vscode-fg-strong);
+}
+
+.type-h3 {
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--vscode-fg-strong);
+}
+
+.type-body {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.type-chrome {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.type-label {
+  font-size: 11px;
+  line-height: 1.3;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--vscode-fg-muted);
+}
+
+.type-status {
+  font-size: 11px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   3-Tier VS Code Control Hierarchy (Flat, 2px-4px Radii, 1px Borders)
+   ========================================================================== */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-accent);
+  background-color: var(--vscode-accent);
+  color: var(--vscode-accent-fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--vscode-accent-hover);
+  border-color: var(--vscode-accent-hover);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-border-strong);
+  background-color: var(--vscode-input);
+  color: var(--vscode-fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 6px 10px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--vscode-hover);
+  color: var(--vscode-fg-strong);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--vscode-fg-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+  padding: 5px 6px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: var(--vscode-hover);
+  color: var(--vscode-fg-strong);
+}
+
+.btn-ghost-active {
+  background-color: var(--vscode-accent-soft);
+  color: var(--vscode-fg-strong);
+  border-color: transparent;
+}
+
+.vscode-input,
+.vscode-select {
+  width: 100%;
+  border-radius: 2px;
+  border: 1px solid var(--vscode-border-strong);
+  background-color: var(--vscode-input);
+  color: var(--vscode-fg);
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 6px 9px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+
+.vscode-input::placeholder {
+  color: var(--vscode-placeholder);
+}
+
+.vscode-input:focus,
+.vscode-select:focus {
+  border-color: var(--vscode-accent);
+}
+
+.vscode-checkbox {
+  accent-color: var(--vscode-accent);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+}
+
+/* ==========================================================================
+   CodeMirror Full-Height Layout & Yjs Remote Cursors
+   ========================================================================== */
+.cm-editor {
+  height: 100%;
+  font-family: var(--font-mono);
+}
+
+.cm-scroller {
+  overflow: auto;
+  font-family: var(--font-mono);
+}
+
+.cm-ySelectionInfo {
+  position: relative;
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 2px 2px 2px 0;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #ffffff;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+  transform: translateY(-100%);
+  z-index: 20;
+}
+
+.cm-ySelectionCaret {
+  position: relative;
+  border-left: 2px solid;
+  margin-left: -1px;
+  margin-right: -1px;
+  box-sizing: border-box;
+  display: inline;
+}
+
+/* ==========================================================================
+   VS Code-Style Flat Scrollbars
+   ========================================================================== */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbar);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbar-hover);
+}
