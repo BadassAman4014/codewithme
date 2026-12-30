@@ -338,7 +338,9 @@ export function getLanguageExtension(id: string): Extension {
 }
 
 export function inferLanguageFromFilename(filename: string): LanguageId {
-  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.wgsl.js') || lower.endsWith('.wgsl')) return 'webgpu';
+  const ext = lower.split('.').pop() ?? '';
   const match = LANGUAGES.find((l) => l.extension === ext);
   if (match) return match.id;
   if (ext === 'jsx') return 'javascript';

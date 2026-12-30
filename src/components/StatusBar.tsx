@@ -1,7 +1,9 @@
-import { ChevronDown, Lock, Radio, ShieldCheck, WifiOff } from 'lucide-react';
+import { ChevronDown, Cpu, Lock, Radio, ShieldCheck, WifiOff, Zap } from 'lucide-react';
 import { getLanguageMeta, LANGUAGES, type LanguageId } from '../lib/languages';
 import type { LockMode } from '../hooks/useRoom';
 import type { ProviderStatus, SignalingStrategy } from '../sync/TrysteroProvider';
+import type { KernelState } from '../execution/pyodideRunner';
+import type { WebGpuCapability } from '../execution/webgpuRunner';
 
 const RELAY_LABELS: Record<SignalingStrategy, string> = {
   nostr: 'Nostr',
@@ -21,6 +23,10 @@ interface StatusBarProps {
   wordWrap: boolean;
   fontSize: number;
   language: LanguageId;
+  isNotebook: boolean;
+  kernelState: KernelState;
+  webGpu: WebGpuCapability | null;
+  onRestartKernel: () => void;
   onChangeStrategy: (strategy: SignalingStrategy) => void;
   onToggleWordWrap: () => void;
   onChangeFontSize: (size: number) => void;
@@ -39,6 +45,10 @@ export function StatusBar({
   wordWrap,
   fontSize,
   language,
+  isNotebook,
+  kernelState,
+  webGpu,
+  onRestartKernel,
   onChangeStrategy,
   onToggleWordWrap,
   onChangeFontSize,
@@ -46,7 +56,8 @@ export function StatusBar({
 }: StatusBarProps) {
   const connected = providerStatus.connectedPeers.length > 0;
   const accentMode = connected && lockMode === 'open';
-  const langLabel = getLanguageMeta(language).label;
+  const langLabel = isNotebook ? 'Jupyter (Python)' : getLanguageMeta(language).label;
+  const showKernel = isNotebook || language === 'python';
 
   const barBg = accentMode
     ? 'bg-[var(--vscode-accent-bar)] text-white border-t border-t-transparent'
@@ -63,7 +74,7 @@ export function StatusBar({
     <footer
       className={`type-status flex h-[24px] shrink-0 items-center justify-between gap-2 px-3 select-none transition-colors ${barBg}`}
     >
-      {/* Left: Connection state, Relay switcher, Host/Read-Only status */}
+      {/* Left: Connection state, Relay switcher, Host/Read-Only status, Kernel */}
       <div className="flex min-w-0 items-center gap-1">
         <div
           className={`flex items-center gap-1.5 px-1.5 py-0.5 ${itemHover}`}
@@ -81,7 +92,6 @@ export function StatusBar({
 
         <span className="opacity-40">·</span>
 
-        {/* Tightly fitted overlay select for Relay */}
         <label
           htmlFor="status-relay-select"
           className={`relative inline-flex items-center gap-0.5 px-1.5 py-0.5 ${itemHover}`}
@@ -120,23 +130,58 @@ export function StatusBar({
             <span>{canEdit && !isHost ? 'Edit Granted' : isHost ? 'Lecture Lock' : 'Read-Only'}</span>
           </div>
         )}
+
+        {showKernel && (
+          <button
+            type="button"
+            onClick={onRestartKernel}
+            title="Click to interrupt/restart persistent Pyodide WebAssembly CPU kernel"
+            className={`hidden items-center gap-1 px-1.5 py-0.5 lg:inline-flex ${itemHover}`}
+          >
+            <Cpu className="h-3 w-3" />
+            <span>
+              Python Wasm:{' '}
+              {kernelState === 'loading'
+                ? 'Loading'
+                : kernelState === 'busy'
+                  ? 'Busy'
+                  : kernelState === 'error'
+                    ? 'Error'
+                    : 'Idle'}
+            </span>
+          </button>
+        )}
       </div>
 
-      {/* Right: Line, Spaces, Wrap, Font Size, Language */}
+      {/* Right: WebGPU badge, Line, Spaces, Wrap, Font Size, Language */}
       <div className="flex items-center gap-0.5">
-        <span className="font-mono-code px-1.5 py-0.5 tabular-nums">Ln {currentLine}</span>
-        <span className="hidden px-1.5 py-0.5 sm:inline">Spaces: {tabSize}</span>
+        {webGpu && (
+          <span
+            title={webGpu.detail}
+            className={`hidden items-center gap-1 px-1.5 py-0.5 xl:inline-flex ${
+              webGpu.supported && !accentMode ? 'text-[var(--vscode-success)]' : ''
+            }`}
+          >
+            <Zap className="h-3 w-3" />
+            <span>{webGpu.supported ? 'WebGPU' : 'CPU'}</span>
+          </span>
+        )}
 
-        <button
-          type="button"
-          onClick={onToggleWordWrap}
-          title="Toggle word wrap"
-          className={`hidden px-1.5 py-0.5 sm:inline-flex ${itemHover}`}
-        >
-          Wrap: {wordWrap ? 'On' : 'Off'}
-        </button>
+        {!isNotebook && (
+          <>
+            <span className="font-mono-code px-1.5 py-0.5 tabular-nums">Ln {currentLine}</span>
+            <span className="hidden px-1.5 py-0.5 sm:inline">Spaces: {tabSize}</span>
+            <button
+              type="button"
+              onClick={onToggleWordWrap}
+              title="Toggle word wrap"
+              className={`hidden px-1.5 py-0.5 sm:inline-flex ${itemHover}`}
+            >
+              Wrap: {wordWrap ? 'On' : 'Off'}
+            </button>
+          </>
+        )}
 
-        {/* Tightly fitted overlay select for Font Size */}
         <label
           htmlFor="status-font-select"
           className={`relative hidden items-center gap-0.5 px-1.5 py-0.5 md:inline-flex ${itemHover}`}
@@ -160,32 +205,35 @@ export function StatusBar({
           </select>
         </label>
 
-        {/* Tightly fitted overlay select for Language */}
-        <label
-          htmlFor="status-language-select"
-          className={`relative inline-flex items-center gap-0.5 px-1.5 py-0.5 ${
-            canEdit ? itemHover : 'opacity-60'
-          }`}
-          title="Active file language"
-        >
-          <span>{langLabel}</span>
-          {canEdit && <ChevronDown className="h-2.5 w-2.5 opacity-70" />}
-          <select
-            id="status-language-select"
-            name="activeLanguage"
-            aria-label="Active file language"
-            value={language}
-            disabled={!canEdit}
-            onChange={(e) => onChangeLanguage(e.target.value as LanguageId)}
-            className={overlaySelectClass}
+        {isNotebook ? (
+          <span className="px-1.5 py-0.5">{langLabel}</span>
+        ) : (
+          <label
+            htmlFor="status-language-select"
+            className={`relative inline-flex items-center gap-0.5 px-1.5 py-0.5 ${
+              canEdit ? itemHover : 'opacity-60'
+            }`}
+            title="Active file language"
           >
-            {LANGUAGES.map((lang) => (
-              <option key={lang.id} value={lang.id}>
-                {lang.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            <span>{langLabel}</span>
+            {canEdit && <ChevronDown className="h-2.5 w-2.5 opacity-70" />}
+            <select
+              id="status-language-select"
+              name="activeLanguage"
+              aria-label="Active file language"
+              value={language}
+              disabled={!canEdit}
+              onChange={(e) => onChangeLanguage(e.target.value as LanguageId)}
+              className={overlaySelectClass}
+            >
+              {LANGUAGES.map((lang) => (
+                <option key={lang.id} value={lang.id}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
     </footer>
   );

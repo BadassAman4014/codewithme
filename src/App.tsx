@@ -3,6 +3,7 @@ import { LandingPage } from './components/LandingPage';
 import { TopBar } from './components/TopBar';
 import { FileTabs } from './components/FileTabs';
 import { EditorPane } from './components/EditorPane';
+import { NotebookPane } from './components/NotebookPane';
 import { StatusBar } from './components/StatusBar';
 import { ParticipantsPanel } from './components/Sidebar/ParticipantsPanel';
 import { ChatPanel } from './components/Sidebar/ChatPanel';
@@ -24,7 +25,19 @@ import {
   buildJavaScriptSrcDoc,
   type ConsoleEntry,
 } from './execution/jsRunner';
-import { runPythonInBrowser } from './execution/pyodideRunner';
+import {
+  restartPythonKernel,
+  runPythonInBrowser,
+  subscribeKernelState,
+  type KernelState,
+} from './execution/pyodideRunner';
+import { runSqlInBrowser, type SqlTableResult } from './execution/sqlRunner';
+import { transpileTypeScript } from './execution/tsRunner';
+import {
+  detectWebGpu,
+  runWebGpuScript,
+  type WebGpuCapability,
+} from './execution/webgpuRunner';
 
 const THEME_KEY = 'codewithme:theme:v1';
 
@@ -92,9 +105,22 @@ function RoomWorkspace({
   const [running, setRunning] = useState(false);
   const [runStatus, setRunStatus] = useState<string | null>(null);
   const [logs, setLogs] = useState<ConsoleEntry[]>([]);
+  const [sqlTables, setSqlTables] = useState<SqlTableResult[]>([]);
   const [sandboxFrame, setSandboxFrame] = useState<{ srcDoc: string; runId: string } | null>(null);
   const [htmlPreviewDoc, setHtmlPreviewDoc] = useState<string | null>(null);
+  const [kernelState, setKernelState] = useState<KernelState>('idle');
+  const [kernelMessage, setKernelMessage] = useState<string | undefined>(undefined);
+  const [webGpu, setWebGpu] = useState<WebGpuCapability | null>(null);
   const activeRunIdRef = useRef<string>('');
+
+  useEffect(() => {
+    const unsub = subscribeKernelState((state, message) => {
+      setKernelState(state);
+      setKernelMessage(message);
+    });
+    void detectWebGpu().then(setWebGpu);
+    return unsub;
+  }, []);
 
   const room = useRoom({
     roomId: route.roomId,
@@ -141,16 +167,18 @@ function RoomWorkspace({
   }, []);
 
   const activeLanguage: LanguageId = room.activeFile?.language ?? 'python';
+  const isNotebookActive = room.activeFile?.fileType === 'notebook';
   const langMeta = getLanguageMeta(activeLanguage);
 
   const handleRunCode = useCallback(async () => {
-    if (!room.activeFile) return;
+    if (!room.activeFile || room.activeFile.fileType === 'notebook') return;
     const code = room.activeFile.text.toString();
     const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     activeRunIdRef.current = runId;
 
     setOutputOpen(true);
     setLogs([]);
+    setSqlTables([]);
     setHtmlPreviewDoc(null);
     setSandboxFrame(null);
 
@@ -164,14 +192,75 @@ function RoomWorkspace({
           setRunStatus(null);
         }
       }, 2500);
+    } else if (activeLanguage === 'typescript') {
+      setRunning(true);
+      setRunStatus('Transpiling TypeScript...');
+      try {
+        const js = await transpileTypeScript(code, setRunStatus);
+        if (activeRunIdRef.current === runId) {
+          setRunStatus('Running transpiled JavaScript...');
+          setSandboxFrame({ srcDoc: buildJavaScriptSrcDoc(js, runId), runId });
+          window.setTimeout(() => {
+            if (activeRunIdRef.current === runId) {
+              setRunning(false);
+              setRunStatus(null);
+            }
+          }, 2500);
+        }
+      } catch (err) {
+        setLogs([
+          {
+            level: 'error',
+            text: err instanceof Error ? err.message : 'TypeScript execution failed.',
+          },
+        ]);
+        setRunning(false);
+        setRunStatus(null);
+      }
     } else if (activeLanguage === 'html') {
       setRunning(false);
       setRunStatus(null);
       const doc = buildHtmlSrcDoc(code, runId);
       setHtmlPreviewDoc(doc);
+    } else if (activeLanguage === 'sql') {
+      setRunning(true);
+      setRunStatus('Preparing SQLite (sql.js Wasm)...');
+      try {
+        const res = await runSqlInBrowser(code, setRunStatus);
+        if (activeRunIdRef.current === runId) {
+          setLogs(res.logs);
+          setSqlTables(res.tables);
+        }
+      } catch (err) {
+        setLogs([
+          {
+            level: 'error',
+            text: err instanceof Error ? err.message : 'SQL execution failed.',
+          },
+        ]);
+      } finally {
+        if (activeRunIdRef.current === runId) {
+          setRunning(false);
+          setRunStatus(null);
+        }
+      }
+    } else if (activeLanguage === 'webgpu') {
+      setRunning(true);
+      setRunStatus('Running WebGPU compute shader...');
+      try {
+        const gpuLogs = await runWebGpuScript(code);
+        if (activeRunIdRef.current === runId) {
+          setLogs(gpuLogs);
+        }
+      } finally {
+        if (activeRunIdRef.current === runId) {
+          setRunning(false);
+          setRunStatus(null);
+        }
+      }
     } else if (activeLanguage === 'python') {
       setRunning(true);
-      setRunStatus('Preparing Python (Pyodide)...');
+      setRunStatus('Preparing Python (Pyodide Wasm CPU)...');
       try {
         const pyLogs = await runPythonInBrowser(code, setRunStatus);
         if (activeRunIdRef.current === runId) {
@@ -199,12 +288,20 @@ function RoomWorkspace({
 
   const handleCopyCode = () => {
     if (!room.activeFile) return;
-    void navigator.clipboard.writeText(room.activeFile.text.toString());
+    void navigator.clipboard.writeText(room.getExportableFileContent(room.activeFile));
   };
 
   const handleDownloadFile = () => {
     if (!room.activeFile) return;
-    triggerTextDownload(room.activeFile.name, room.activeFile.text.toString());
+    const mime =
+      room.activeFile.fileType === 'notebook'
+        ? 'application/x-ipynb+json'
+        : 'text/plain;charset=utf-8';
+    triggerTextDownload(
+      room.activeFile.name,
+      room.getExportableFileContent(room.activeFile),
+      mime
+    );
   };
 
   const handleJumpToLine = (line: number, fileId?: string) => {
@@ -223,7 +320,7 @@ function RoomWorkspace({
         isHost={room.isHost}
         canEdit={room.canEdit}
         lockMode={room.lockMode}
-        runnable={langMeta.runnable}
+        runnable={!isNotebookActive && langMeta.runnable}
         running={running}
         darkMode={darkMode}
         handRaised={room.handRaised}
@@ -258,30 +355,58 @@ function RoomWorkspace({
             canEdit={room.canEdit}
             onSelectFile={room.selectFile}
             onCreateFile={(name, lang) => room.createFile(name, lang)}
+            onCreateNotebook={() => {
+              const count = room.files.filter((f) => f.fileType === 'notebook').length;
+              const name = count === 0 ? 'notebook.ipynb' : `notebook-${count + 1}.ipynb`;
+              room.createNotebook(name);
+            }}
             onDeleteFile={room.deleteFile}
           />
 
           <div className="relative min-h-0 flex-1 bg-[var(--vscode-editor)]">
             {room.activeFile ? (
-              <EditorPane
-                fileId={room.activeFile.id}
-                yText={room.activeFile.text}
-                awareness={room.awareness}
-                language={room.activeFile.language}
-                canEdit={room.canEdit}
-                darkMode={darkMode}
-                fontSize={fontSize}
-                tabSize={2}
-                wordWrap={wordWrap}
-                followHost={room.followHost}
-                isHost={room.isHost}
-                hostCursorLine={room.hostPeer?.cursorLine}
-                jumpToLine={jumpToLine}
-                onCursorLineChange={(line) => {
-                  setCurrentLine(line);
-                  room.reportCursorLine(line);
-                }}
-              />
+              room.activeFile.fileType === 'notebook' ? (
+                <NotebookPane
+                  fileId={room.activeFile.id}
+                  fileName={room.activeFile.name}
+                  cells={room.activeFile.cells ?? []}
+                  awareness={room.awareness}
+                  canEdit={room.canEdit}
+                  darkMode={darkMode}
+                  fontSize={fontSize}
+                  kernelState={kernelState}
+                  kernelMessage={kernelMessage}
+                  exportContent={room.getExportableFileContent(room.activeFile)}
+                  onAddCell={(kind, atIndex) => room.addNotebookCell(room.activeFile!.id, kind, atIndex)}
+                  onDeleteCell={(cellId) => room.deleteNotebookCell(room.activeFile!.id, cellId)}
+                  onMoveCell={(cellId, dir) => room.moveNotebookCell(room.activeFile!.id, cellId, dir)}
+                  onSetCellOutputs={(cellId, outputs, count) =>
+                    room.setNotebookCellOutputs(room.activeFile!.id, cellId, outputs, count)
+                  }
+                  onClearOutputs={() => room.clearAllNotebookOutputs(room.activeFile!.id)}
+                  onImportNotebook={(name, parsedCells) => room.createNotebook(name, parsedCells)}
+                />
+              ) : (
+                <EditorPane
+                  fileId={room.activeFile.id}
+                  yText={room.activeFile.text}
+                  awareness={room.awareness}
+                  language={room.activeFile.language}
+                  canEdit={room.canEdit}
+                  darkMode={darkMode}
+                  fontSize={fontSize}
+                  tabSize={2}
+                  wordWrap={wordWrap}
+                  followHost={room.followHost}
+                  isHost={room.isHost}
+                  hostCursorLine={room.hostPeer?.cursorLine}
+                  jumpToLine={jumpToLine}
+                  onCursorLineChange={(line) => {
+                    setCurrentLine(line);
+                    room.reportCursorLine(line);
+                  }}
+                />
+              )
             ) : (
               <div className="flex h-full items-center justify-center text-[13px] text-[var(--vscode-fg-subtle)]">
                 Initializing room workspace...
@@ -289,18 +414,22 @@ function RoomWorkspace({
             )}
           </div>
 
-          <OutputDrawer
-            open={outputOpen}
-            running={running}
-            statusMessage={runStatus}
-            logs={logs}
-            htmlSrcDoc={htmlPreviewDoc}
-            onClear={() => {
-              setLogs([]);
-              setHtmlPreviewDoc(null);
-            }}
-            onClose={() => setOutputOpen(false)}
-          />
+          {!isNotebookActive && (
+            <OutputDrawer
+              open={outputOpen}
+              running={running}
+              statusMessage={runStatus}
+              logs={logs}
+              sqlTables={sqlTables}
+              htmlSrcDoc={htmlPreviewDoc}
+              onClear={() => {
+                setLogs([]);
+                setSqlTables([]);
+                setHtmlPreviewDoc(null);
+              }}
+              onClose={() => setOutputOpen(false)}
+            />
+          )}
         </main>
 
         {/* Collapsible Inspector Sidebar (col-span-3 on lg, col-span-4 on md) */}
@@ -373,6 +502,10 @@ function RoomWorkspace({
         wordWrap={wordWrap}
         fontSize={fontSize}
         language={activeLanguage}
+        isNotebook={isNotebookActive}
+        kernelState={kernelState}
+        webGpu={webGpu}
+        onRestartKernel={restartPythonKernel}
         onChangeStrategy={setStrategy}
         onToggleWordWrap={() => setWordWrap((v) => !v)}
         onChangeFontSize={setFontSize}
@@ -403,7 +536,18 @@ function RoomWorkspace({
           triggerTextDownload(`${route.roomId}-snapshot.json`, json, 'application/json');
         }}
         onImportJson={(raw) => importDocSnapshotJson(room.doc, raw)}
-        onDownloadZip={() => void downloadWorkspaceZip(route.roomId, room.files)}
+        onDownloadZip={() =>
+          void downloadWorkspaceZip(
+            route.roomId,
+            room.files.map((f) => ({
+              id: f.id,
+              name: f.name,
+              language: f.language,
+              text: f.text,
+              exportContent: room.getExportableFileContent(f),
+            }))
+          )
+        }
       />
 
       <JoinNameModal
