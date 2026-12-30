@@ -413,7 +413,15 @@ export function NotebookSidePanel({
             </form>
 
             {installMessage && (
-              <p className="type-status break-words rounded-[2px] border border-[var(--vscode-border)] bg-[var(--vscode-panel)] p-2 text-[var(--vscode-fg)]">
+              <p
+                className={`type-status break-words rounded-[2px] border bg-[var(--vscode-panel)] p-2 ${
+                  installMessage.startsWith('Installed:')
+                    ? 'border-[var(--vscode-success)] text-[var(--vscode-success)]'
+                    : installMessage.startsWith('Installing ')
+                      ? 'border-[var(--vscode-border-strong)] text-[var(--vscode-fg-muted)]'
+                      : 'border-[var(--vscode-error)] text-[var(--vscode-error)]'
+                }`}
+              >
                 {installMessage}
               </p>
             )}

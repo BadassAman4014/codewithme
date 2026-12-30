@@ -785,7 +785,7 @@ export function NotebookPane({
       type="button"
       onClick={() => setSideTab((prev) => (prev === tab ? null : tab))}
       title={label}
-      className={`relative flex h-9 w-9 items-center justify-center border-l-2 transition-colors ${
+      className={`relative flex h-12 w-12 items-center justify-center border-l-2 transition-colors ${
         sideTab === tab
           ? 'border-l-[var(--vscode-accent)] bg-[var(--vscode-hover)] text-[var(--vscode-fg-strong)]'
           : 'border-l-transparent text-[var(--vscode-fg-muted)] hover:bg-[var(--vscode-hover)] hover:text-[var(--vscode-fg-strong)]'
@@ -793,7 +793,7 @@ export function NotebookPane({
     >
       {icon}
       {badge !== undefined && badge > 0 && (
-        <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--vscode-accent)] px-0.5 text-[9px] font-semibold text-white tabular-nums">
+        <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--vscode-accent)] px-1 text-[10px] font-semibold text-white tabular-nums">
           {badge > 9 ? '9+' : badge}
         </span>
       )}
@@ -1079,17 +1079,17 @@ export function NotebookPane({
         {/* Colab Left Icon Rail */}
         <nav
           aria-label="Notebook tools"
-          className="flex w-9 shrink-0 flex-col border-r border-[var(--vscode-border)] bg-[var(--vscode-shell)] py-1"
+          className="flex w-12 shrink-0 flex-col border-r border-[var(--vscode-border)] bg-[var(--vscode-shell)] py-1"
         >
           {railBtn(
             'files',
             'Files (/content)',
-            <FolderOpen className="h-4 w-4" />,
+            <FolderOpen className="h-5 w-5" />,
             Math.max(assets.length, kernelFiles.filter((f) => !f.isDir).length)
           )}
-          {railBtn('vars', 'Variables', <Braces className="h-4 w-4" />, variables.length)}
-          {railBtn('outline', 'Table of Contents', <List className="h-4 w-4" />)}
-          {railBtn('packages', 'Packages (pip)', <Package className="h-4 w-4" />)}
+          {railBtn('vars', 'Variables', <Braces className="h-5 w-5" />, variables.length)}
+          {railBtn('outline', 'Table of Contents', <List className="h-5 w-5" />)}
+          {railBtn('packages', 'Packages (pip)', <Package className="h-5 w-5" />)}
         </nav>
 
         {/* Optional Left Drawer */}

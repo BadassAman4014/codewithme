@@ -299,6 +299,44 @@ function preprocessCellCode(rawCode) {
   return { cleanCode: outLines.join('\\n'), pipPackages, notes, timeCell };
 }
 
+const PACKAGE_ALIASES = {
+  sns: 'seaborn',
+  np: 'numpy',
+  pd: 'pandas',
+  plt: 'matplotlib',
+  sklearn: 'scikit-learn',
+  pil: 'pillow',
+  cv2: 'opencv-python',
+  bs4: 'beautifulsoup4',
+  tf: 'tensorflow',
+};
+
+function formatInstallError(err, pkgs) {
+  const raw = err && err.message ? err.message : String(err);
+  const hint = pkgs
+    .map((p) => {
+      const target = PACKAGE_ALIASES[String(p).toLowerCase()];
+      return target ? 'Did you mean "' + target + '"?' : null;
+    })
+    .filter(Boolean)
+    .join(' ');
+
+  if (/Can't find a pure Python 3 wheel for '([^']+)'/i.test(raw)) {
+    const match = raw.match(/Can't find a pure Python 3 wheel for '([^']+)'/i);
+    const badPkg = match ? match[1] : pkgs.join(', ');
+    return 'Could not install "' + badPkg + '" (not available as a browser-compatible wheel).' + (hint ? ' ' + hint : '');
+  }
+  if (/Can't fetch metadata for '([^']+)'/i.test(raw) || /404/i.test(raw)) {
+    const match = raw.match(/Can't fetch metadata for '([^']+)'/i);
+    const badPkg = match ? match[1] : pkgs.join(', ');
+    return 'Package "' + badPkg + '" was not found on PyPI.' + (hint ? ' ' + hint : '');
+  }
+
+  const lines = raw.trim().split('\\n');
+  const lastLine = lines[lines.length - 1] || raw;
+  return lastLine + (hint ? ' ' + hint : '');
+}
+
 self.onmessage = async (event) => {
   const msg = event.data;
   if (!msg) return;
@@ -364,7 +402,7 @@ self.onmessage = async (event) => {
           await micropip.install(pipPackages);
           notes.push('[micropip] Installed: ' + pipPackages.join(', '));
         } catch (installErr) {
-          notes.push('[micropip] Install warning: ' + (installErr && installErr.message ? installErr.message : String(installErr)));
+          notes.push('[pip] ' + formatInstallError(installErr, pipPackages));
         }
       }
 
@@ -408,11 +446,12 @@ self.onmessage = async (event) => {
         },
       });
     } else if (type === 'install_pkg') {
+      const pkgs = Array.isArray(msg.packages) ? msg.packages : [];
       emit({
         type: 'install_result',
         runId,
         ok: false,
-        message: err && err.message ? err.message : String(err),
+        message: formatInstallError(err, pkgs),
       });
     } else {
       emit({
