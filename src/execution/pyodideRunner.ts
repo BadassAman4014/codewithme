@@ -114,6 +114,69 @@ async def _cwm_exec(code_str):
   return initPromise;
 }
 
+function preprocessCellCode(rawCode) {
+  const lines = rawCode.split('\\n');
+  const outLines = [];
+  const pipPackages = [];
+  const notes = [];
+  let sawFirstContent = false;
+  let timeCell = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!sawFirstContent && trimmed !== '') {
+      sawFirstContent = true;
+      if (trimmed.startsWith('%%')) {
+        if (/^%%time(it)?\\b/i.test(trimmed)) {
+          timeCell = true;
+        } else {
+          notes.push('[note] Ignored cell magic: ' + trimmed);
+        }
+        outLines.push('# ' + trimmed);
+        continue;
+      }
+    }
+
+    if (/^[!%]pip3?\\s+install\\b/i.test(trimmed)) {
+      const rest = trimmed.replace(/^[!%]pip3?\\s+install\\s+/i, '');
+      const tokens = rest.split(/\\s+/).filter((t) => t && !t.startsWith('-'));
+      for (const pkg of tokens) {
+        if (pkg && !pipPackages.includes(pkg)) pipPackages.push(pkg);
+      }
+      outLines.push('# [cwm] ' + trimmed);
+      continue;
+    }
+
+    if (/^%matplotlib\\b/i.test(trimmed)) {
+      outLines.push('# [cwm] matplotlib inline enabled automatically');
+      continue;
+    }
+
+    if (/^%[a-zA-Z_]/.test(trimmed)) {
+      notes.push('[note] Ignored IPython magic: ' + trimmed);
+      outLines.push('# [cwm] ' + trimmed);
+      continue;
+    }
+
+    if (trimmed.startsWith('!')) {
+      notes.push('[note] Shell command skipped in browser Wasm: ' + trimmed);
+      outLines.push('# [cwm] ' + trimmed);
+      continue;
+    }
+
+    outLines.push(line);
+  }
+
+  return {
+    cleanCode: outLines.join('\\n'),
+    pipPackages,
+    notes,
+    timeCell,
+  };
+}
+
 self.onmessage = async (event) => {
   const msg = event.data;
   if (!msg || msg.type !== 'run') return;
@@ -122,20 +185,40 @@ self.onmessage = async (event) => {
 
   try {
     const py = await ensurePyodide(runId);
+    const { cleanCode, pipPackages, notes, timeCell } = preprocessCellCode(code);
+
+    if (pipPackages.length > 0) {
+      emit({ type: 'status', runId, state: 'busy', message: 'Installing ' + pipPackages.join(', ') + '...' });
+      try {
+        await py.loadPackage('micropip');
+        const micropip = py.pyimport('micropip');
+        await micropip.install(pipPackages);
+        notes.push('[micropip] Installed: ' + pipPackages.join(', '));
+      } catch (installErr) {
+        notes.push('[micropip] Install warning: ' + (installErr && installErr.message ? installErr.message : String(installErr)));
+      }
+    }
+
     emit({ type: 'status', runId, state: 'busy', message: 'Checking imports & running...' });
 
     // Automatically load Pyodide wheels (numpy, pandas, matplotlib, scipy, etc.) when imported
     try {
-      await py.loadPackagesFromImports(code, {
+      await py.loadPackagesFromImports(cleanCode, {
         messageCallback: (m) => emit({ type: 'status', runId, state: 'busy', message: m }),
       });
     } catch (pkgErr) {
       // Non-fatal: let Python execution surface the real ImportError if a wheel isn't available
     }
 
-    py.globals.set('_cwm_pending_code', code);
+    const startMs = Date.now();
+    py.globals.set('_cwm_pending_code', cleanCode);
     const rawResult = await py.runPythonAsync('await _cwm_exec(_cwm_pending_code)');
     const parsed = JSON.parse(rawResult);
+    const elapsedMs = Date.now() - startMs;
+
+    const prefix = notes.length > 0 ? notes.join('\\n') + '\\n' : '';
+    const suffix = timeCell ? (parsed.stdout ? '\\n' : '') + 'Wall time: ' + elapsedMs + ' ms' : '';
+    parsed.stdout = prefix + (parsed.stdout || '') + suffix;
 
     if (activeRunId === runId) {
       emit({ type: 'result', runId, result: parsed });
