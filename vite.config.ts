@@ -2,12 +2,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-// Supports both custom domain / local dev ('/') and GitHub Pages ('/codewithme/' or repo name from CI)
+// Use '/<repo>/' on GitHub Pages Actions builds, and '/' for local dev / Cloudflare Pages
+const isGitHubPages = process.env.GITHUB_ACTIONS === 'true';
 const repoName = process.env.GITHUB_REPOSITORY?.split('/')[1] || 'codewithme';
 
 export default defineConfig(({ command }) => ({
   plugins: [react(), tailwindcss()],
-  base: command === 'build' ? `/${repoName}/` : '/',
+  base: command === 'build' && isGitHubPages ? `/${repoName}/` : '/',
   build: {
     outDir: 'dist',
     sourcemap: false,

@@ -1,6 +1,10 @@
 # CodeWithMe
 
+**Live Site:** [https://badassaman4014.github.io/codewithme/](https://badassaman4014.github.io/codewithme/)
+
 A **100% free, zero-backend, GitHub Pages-hostable** collaborative code editor for live coding sessions and classrooms (professors & students).
+
+> Share a session link (`https://badassaman4014.github.io/codewithme/?room=<room-id>`) or project the built-in QR code so anyone can join and code together in real time.
 
 ## Features
 - **Zero Cost / Zero Backend:** Hosted purely as static files on GitHub Pages. Real-time sync runs peer-to-peer over WebRTC using **Yjs** CRDTs + **Trystero** (serverless signaling via public Nostr, WebTorrent, or MQTT relays).
