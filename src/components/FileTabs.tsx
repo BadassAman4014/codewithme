@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { FileCode2, Plus, X } from 'lucide-react';
+import { BookOpen, FileCode2, Plus, X } from 'lucide-react';
 import { inferLanguageFromFilename, type LanguageId } from '../lib/languages';
 import type { RoomFile } from '../hooks/useRoom';
 
@@ -9,6 +9,7 @@ interface FileTabsProps {
   canEdit: boolean;
   onSelectFile: (fileId: string) => void;
   onCreateFile: (name: string, language: LanguageId) => void;
+  onCreateNotebook: () => void;
   onDeleteFile: (fileId: string) => void;
 }
 
@@ -18,6 +19,7 @@ export function FileTabs({
   canEdit,
   onSelectFile,
   onCreateFile,
+  onCreateNotebook,
   onDeleteFile,
 }: FileTabsProps) {
   const [adding, setAdding] = useState(false);
@@ -27,8 +29,12 @@ export function FileTabs({
     e.preventDefault();
     const trimmed = newFilename.trim();
     if (!trimmed) return;
-    const lang = inferLanguageFromFilename(trimmed);
-    onCreateFile(trimmed, lang);
+    if (trimmed.toLowerCase().endsWith('.ipynb')) {
+      onCreateNotebook();
+    } else {
+      const lang = inferLanguageFromFilename(trimmed);
+      onCreateFile(trimmed, lang);
+    }
     setNewFilename('');
     setAdding(false);
   };
@@ -37,6 +43,7 @@ export function FileTabs({
     <div className="flex h-[35px] shrink-0 items-stretch overflow-x-auto border-b border-[var(--vscode-border)] bg-[var(--vscode-shell)]">
       {files.map((file) => {
         const active = file.id === activeFileId;
+        const isNotebook = file.fileType === 'notebook';
         return (
           <div
             key={file.id}
@@ -51,11 +58,19 @@ export function FileTabs({
               onClick={() => onSelectFile(file.id)}
               className="font-mono-code flex items-center gap-1.5 whitespace-nowrap text-[12px]"
             >
-              <FileCode2
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  active ? 'text-[var(--vscode-accent)]' : 'opacity-70'
-                }`}
-              />
+              {isNotebook ? (
+                <BookOpen
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    active ? 'text-[var(--vscode-accent)]' : 'opacity-70'
+                  }`}
+                />
+              ) : (
+                <FileCode2
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    active ? 'text-[var(--vscode-accent)]' : 'opacity-70'
+                  }`}
+                />
+              )}
               <span>{file.name}</span>
             </button>
 
@@ -79,20 +94,33 @@ export function FileTabs({
       })}
 
       {canEdit && !adding && (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          title="Add file tab"
-          className="btn-ghost mx-1 my-1 px-2"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">New</span>
-        </button>
+        <div className="flex items-center gap-0.5 px-1">
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            title="Add code file tab"
+            className="btn-ghost h-[26px] px-2"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">File</span>
+          </button>
+          <button
+            type="button"
+            onClick={onCreateNotebook}
+            title="Add collaborative Jupyter notebook (.ipynb)"
+            className="btn-ghost h-[26px] px-2"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Notebook</span>
+          </button>
+        </div>
       )}
 
       {canEdit && adding && (
         <form onSubmit={handleSubmit} className="flex items-center gap-1 px-2">
           <input
+            id="new-file-tab-input"
+            name="newFileName"
             type="text"
             autoFocus
             value={newFilename}

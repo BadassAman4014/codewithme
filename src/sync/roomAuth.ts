@@ -19,6 +19,7 @@ export interface UserProfile {
   id: string;
   name: string;
   color: string;
+  hasCustomName?: boolean;
 }
 
 export interface RecentRoom {
@@ -47,11 +48,11 @@ export function getOrCreateProfile(): UserProfile {
     // Ignore corrupt localStorage
   }
   const color = USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)];
-  const suffix = Math.floor(100 + Math.random() * 900);
   const profile: UserProfile = {
     id: randomHex(8),
-    name: `Coder-${suffix}`,
+    name: 'Guest',
     color,
+    hasCustomName: false,
   };
   localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   return profile;

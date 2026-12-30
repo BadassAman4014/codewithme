@@ -15,11 +15,12 @@ export type LanguageId =
   | 'python'
   | 'javascript'
   | 'typescript'
-  | 'cpp'
-  | 'java'
+  | 'webgpu'
+  | 'sql'
   | 'html'
   | 'css'
-  | 'sql'
+  | 'cpp'
+  | 'java'
   | 'markdown'
   | 'json'
   | 'rust'
@@ -73,7 +74,7 @@ console.log("Fibonacci(8):", fibonacci(8));
     id: 'typescript',
     label: 'TypeScript',
     extension: 'ts',
-    runnable: false,
+    runnable: true,
     starter: `interface Student {
   name: string;
   score: number;
@@ -84,6 +85,87 @@ function topStudent(students: Student[]): Student | undefined {
 }
 
 console.log(topStudent([{ name: "Ada", score: 98 }, { name: "Alan", score: 95 }]));
+`,
+  },
+  {
+    id: 'webgpu',
+    label: 'WebGPU (WGSL)',
+    extension: 'wgsl.js',
+    runnable: true,
+    starter: `// Real GPU compute in the browser using WebGPU + WGSL (no CUDA / no server).
+if (!gpu) {
+  console.warn("WebGPU is not available in this browser.");
+  return;
+}
+
+const adapter = await gpu.requestAdapter();
+if (!adapter) {
+  console.warn("No WebGPU adapter found.");
+  return;
+}
+
+const device = await adapter.requestDevice();
+const input = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8]);
+const byteSize = input.byteLength;
+
+const shaderCode = \`
+@group(0) @binding(0) var<storage, read> inputData: array<f32>;
+@group(0) @binding(1) var<storage, read_write> outputData: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i < arrayLength(&inputData)) {
+    outputData[i] = inputData[i] * inputData[i];
+  }
+}
+\`;
+
+const inBuf = device.createBuffer({
+  size: byteSize,
+  usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+});
+device.queue.writeBuffer(inBuf, 0, input);
+
+const outBuf = device.createBuffer({
+  size: byteSize,
+  usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+});
+
+const readBuf = device.createBuffer({
+  size: byteSize,
+  usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+});
+
+const module = device.createShaderModule({ code: shaderCode });
+const pipeline = device.createComputePipeline({
+  layout: "auto",
+  compute: { module, entryPoint: "main" },
+});
+
+const bindGroup = device.createBindGroup({
+  layout: pipeline.getBindGroupLayout(0),
+  entries: [
+    { binding: 0, resource: { buffer: inBuf } },
+    { binding: 1, resource: { buffer: outBuf } },
+  ],
+});
+
+const encoder = device.createCommandEncoder();
+const pass = encoder.beginComputePass();
+pass.setPipeline(pipeline);
+pass.setBindGroup(0, bindGroup);
+pass.dispatchWorkgroups(1);
+pass.end();
+encoder.copyBufferToBuffer(outBuf, 0, readBuf, 0, byteSize);
+device.queue.submit([encoder.finish()]);
+
+await readBuf.mapAsync(GPUMapMode.READ);
+const result = Array.from(new Float32Array(readBuf.getMappedRange()));
+readBuf.unmap();
+
+console.log("Input :", Array.from(input));
+console.log("GPU x²:", result);
 `,
   },
   {
@@ -161,11 +243,25 @@ int main() {
     id: 'sql',
     label: 'SQL',
     extension: 'sql',
-    runnable: false,
-    starter: `SELECT student_id, full_name, AVG(grade) AS gpa
+    runnable: true,
+    starter: `-- Runs locally via SQLite WebAssembly (sql.js, CPU)
+CREATE TABLE enrollments (
+  student_id INTEGER,
+  full_name TEXT,
+  grade REAL
+);
+
+INSERT INTO enrollments VALUES
+  (1, 'Ada Lovelace', 98),
+  (1, 'Ada Lovelace', 96),
+  (2, 'Alan Turing', 95),
+  (2, 'Alan Turing', 99),
+  (3, 'Grace Hopper', 97);
+
+SELECT student_id, full_name, ROUND(AVG(grade), 2) AS avg_grade
 FROM enrollments
 GROUP BY student_id, full_name
-ORDER BY gpa DESC;
+ORDER BY avg_grade DESC;
 `,
   },
   {
@@ -212,6 +308,7 @@ export function getLanguageMeta(id: string): LanguageMeta {
 export function getLanguageExtension(id: string): Extension {
   switch (id) {
     case 'javascript':
+    case 'webgpu':
       return javascript({ jsx: true });
     case 'typescript':
       return javascript({ jsx: true, typescript: true });

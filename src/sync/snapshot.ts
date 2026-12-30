@@ -6,6 +6,7 @@ export interface WorkspaceFileInfo {
   name: string;
   language: string;
   text: Y.Text;
+  exportContent?: string;
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -63,7 +64,7 @@ export function triggerTextDownload(filename: string, content: string, mime = 't
 export async function downloadWorkspaceZip(roomId: string, files: WorkspaceFileInfo[]): Promise<void> {
   const zip = new JSZip();
   for (const file of files) {
-    zip.file(file.name, file.text.toString());
+    zip.file(file.name, file.exportContent ?? file.text.toString());
   }
   const blob = await zip.generateAsync({ type: 'blob' });
   const url = URL.createObjectURL(blob);

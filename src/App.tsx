@@ -8,10 +8,11 @@ import { ParticipantsPanel } from './components/Sidebar/ParticipantsPanel';
 import { ChatPanel } from './components/Sidebar/ChatPanel';
 import { OutputDrawer } from './components/OutputDrawer';
 import { ShareModal } from './components/ShareModal';
+import { JoinNameModal } from './components/JoinNameModal';
 import { useRoom } from './hooks/useRoom';
 import { getLanguageMeta, type LanguageId } from './lib/languages';
 import type { SignalingStrategy } from './sync/TrysteroProvider';
-import { generateHostSecret } from './sync/roomAuth';
+import { generateHostSecret, getStoredHostSecret } from './sync/roomAuth';
 import {
   downloadWorkspaceZip,
   exportDocSnapshotJson,
@@ -79,6 +80,9 @@ function RoomWorkspace({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<'peers' | 'chat'>('peers');
   const [shareOpen, setShareOpen] = useState(false);
+  const [hasConfirmedName, setHasConfirmedName] = useState<boolean>(() =>
+    Boolean(route.hostSecret || getStoredHostSecret(route.roomId))
+  );
 
   const [currentLine, setCurrentLine] = useState(1);
   const [jumpToLine, setJumpToLine] = useState<{ line: number; nonce: number } | null>(null);
@@ -99,6 +103,7 @@ function RoomWorkspace({
     initialTitle: route.initialTitle,
     initialLanguage: route.initialLanguage,
     strategy,
+    awaitingName: !hasConfirmedName,
   });
 
   // Track unread chat messages when chat tab isn't visible
@@ -399,6 +404,16 @@ function RoomWorkspace({
         }}
         onImportJson={(raw) => importDocSnapshotJson(room.doc, raw)}
         onDownloadZip={() => void downloadWorkspaceZip(route.roomId, room.files)}
+      />
+
+      <JoinNameModal
+        open={!hasConfirmedName && !room.isHost}
+        roomId={route.roomId}
+        initialName={room.hasCustomName ? room.profile.name : ''}
+        onSubmit={(name) => {
+          room.updateProfile(name);
+          setHasConfirmedName(true);
+        }}
       />
     </div>
   );

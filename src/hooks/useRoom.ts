@@ -17,6 +17,14 @@ import {
   type UserProfile,
 } from '../sync/roomAuth';
 import { getLanguageMeta, type LanguageId } from '../lib/languages';
+import type { CellOutput } from '../execution/pyodideRunner';
+import {
+  createStarterNotebookCells,
+  generateCellId,
+  serializeIpynb,
+  type NotebookCellKind,
+  type ParsedNotebookCell,
+} from '../lib/notebook';
 
 export interface PeerAwarenessState {
   clientId: number;
@@ -43,11 +51,21 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface NotebookCellView {
+  id: string;
+  kind: NotebookCellKind;
+  source: Y.Text;
+  executionCount: number | null;
+  outputs: CellOutput[];
+}
+
 export interface RoomFile {
   id: string;
   name: string;
   language: LanguageId;
+  fileType: 'code' | 'notebook';
   text: Y.Text;
+  cells?: NotebookCellView[];
 }
 
 export type LockMode = 'open' | 'readonly';
@@ -59,6 +77,7 @@ export interface UseRoomOptions {
   initialTitle?: string;
   initialLanguage?: LanguageId;
   strategy: SignalingStrategy;
+  awaitingName?: boolean;
 }
 
 export function useRoom({
@@ -68,6 +87,7 @@ export function useRoom({
   initialTitle,
   initialLanguage = 'python',
   strategy,
+  awaitingName = false,
 }: UseRoomOptions) {
   const [profile, setProfile] = useState<UserProfile>(() => getOrCreateProfile());
   const [hostSecret, setHostSecret] = useState<string | null>(() => {
@@ -241,9 +261,42 @@ export function useRoom({
         if (!(value instanceof Y.Map)) return;
         const name = String(value.get('name') ?? `${key}.txt`);
         const language = String(value.get('language') ?? 'plaintext') as LanguageId;
+        const fileType = value.get('fileType') === 'notebook' ? 'notebook' : 'code';
         const text = value.get('content');
-        if (text instanceof Y.Text) {
-          list.push({ id: key, name, language, text });
+        if (!(text instanceof Y.Text)) return;
+
+        if (fileType === 'notebook') {
+          const rawCells = value.get('cells');
+          const cells: NotebookCellView[] = [];
+          if (rawCells instanceof Y.Array) {
+            rawCells.forEach((item) => {
+              if (!(item instanceof Y.Map)) return;
+              const src = item.get('source');
+              if (!(src instanceof Y.Text)) return;
+              let outputs: CellOutput[] = [];
+              const rawOut = item.get('outputsJson');
+              if (typeof rawOut === 'string' && rawOut) {
+                try {
+                  outputs = JSON.parse(rawOut) as CellOutput[];
+                } catch {
+                  outputs = [];
+                }
+              }
+              cells.push({
+                id: String(item.get('id') ?? generateCellId()),
+                kind: item.get('kind') === 'markdown' ? 'markdown' : 'code',
+                source: src,
+                executionCount:
+                  typeof item.get('executionCount') === 'number'
+                    ? (item.get('executionCount') as number)
+                    : null,
+                outputs,
+              });
+            });
+          }
+          list.push({ id: key, name, language, fileType, text, cells });
+        } else {
+          list.push({ id: key, name, language, fileType, text });
         }
       });
       list.sort((a, b) => {
@@ -287,17 +340,34 @@ export function useRoom({
     });
   }, [roomId, roomTitle, isHost]);
 
+  // Effective profile: host defaults to "Host" unless user chose a custom name
+  const effectiveProfile = useMemo<UserProfile>(
+    () => ({
+      ...profile,
+      name: profile.hasCustomName
+        ? profile.name
+        : isHost || Boolean(isInitialCreate && hostSecret)
+          ? 'Host'
+          : profile.name,
+    }),
+    [profile, isHost, isInitialCreate, hostSecret]
+  );
+
   // Update local awareness state & observe peer awareness
   useEffect(() => {
+    if (awaitingName && !isHost) {
+      awareness.setLocalStateField('user', null);
+      return;
+    }
     awareness.setLocalStateField('user', {
-      id: profile.id,
-      name: profile.name,
-      color: profile.color,
+      id: effectiveProfile.id,
+      name: effectiveProfile.name,
+      color: effectiveProfile.color,
       isHost,
     });
     awareness.setLocalStateField('handRaised', handRaised);
     awareness.setLocalStateField('activeFileId', activeFileId);
-  }, [awareness, profile, isHost, handRaised, activeFileId]);
+  }, [awareness, effectiveProfile, isHost, handRaised, activeFileId, awaitingName]);
 
   useEffect(() => {
     const syncPeers = () => {
@@ -364,6 +434,7 @@ export function useRoom({
         ...prev,
         name: name.trim() || prev.name,
         color: color || prev.color,
+        hasCustomName: Boolean(name.trim()) || prev.hasCustomName,
       };
       saveProfile(next);
       return next;
@@ -409,6 +480,7 @@ export function useRoom({
         const entry = new Y.Map<unknown>();
         entry.set('name', name);
         entry.set('language', language);
+        entry.set('fileType', 'code');
         const yText = new Y.Text();
         if (initialContent) yText.insert(0, initialContent);
         entry.set('content', yText);
@@ -419,6 +491,169 @@ export function useRoom({
     },
     [doc, selectFile]
   );
+
+  const createNotebook = useCallback(
+    (name = 'notebook.ipynb', initialCells?: ParsedNotebookCell[]) => {
+      const finalName = name.toLowerCase().endsWith('.ipynb') ? name : `${name}.ipynb`;
+      const id = `nb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const filesMap = doc.getMap<Y.Map<unknown>>('files');
+      const cellsToSeed = initialCells ?? createStarterNotebookCells();
+
+      doc.transact(() => {
+        const entry = new Y.Map<unknown>();
+        entry.set('name', finalName);
+        entry.set('language', 'python');
+        entry.set('fileType', 'notebook');
+        entry.set('content', new Y.Text());
+
+        const yCells = new Y.Array<Y.Map<unknown>>();
+        for (const c of cellsToSeed) {
+          const cellMap = new Y.Map<unknown>();
+          cellMap.set('id', c.id);
+          cellMap.set('kind', c.kind);
+          const ySource = new Y.Text();
+          if (c.source) ySource.insert(0, c.source);
+          cellMap.set('source', ySource);
+          cellMap.set('executionCount', c.executionCount);
+          cellMap.set('outputsJson', JSON.stringify(c.outputs ?? []));
+          yCells.push([cellMap]);
+        }
+        entry.set('cells', yCells);
+        filesMap.set(id, entry);
+      });
+
+      selectFile(id);
+      return id;
+    },
+    [doc, selectFile]
+  );
+
+  const getNotebookCellsArray = useCallback(
+    (fileId: string): Y.Array<Y.Map<unknown>> | null => {
+      const filesMap = doc.getMap<Y.Map<unknown>>('files');
+      const entry = filesMap.get(fileId);
+      if (!entry) return null;
+      const cells = entry.get('cells');
+      return cells instanceof Y.Array ? (cells as Y.Array<Y.Map<unknown>>) : null;
+    },
+    [doc]
+  );
+
+  const addNotebookCell = useCallback(
+    (fileId: string, kind: NotebookCellKind, atIndex?: number) => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells) return null;
+      const id = generateCellId();
+      const cellMap = new Y.Map<unknown>();
+      cellMap.set('id', id);
+      cellMap.set('kind', kind);
+      cellMap.set('source', new Y.Text());
+      cellMap.set('executionCount', null);
+      cellMap.set('outputsJson', '[]');
+      const insertAt =
+        atIndex === undefined ? yCells.length : Math.max(0, Math.min(atIndex, yCells.length));
+      yCells.insert(insertAt, [cellMap]);
+      return id;
+    },
+    [getNotebookCellsArray]
+  );
+
+  const deleteNotebookCell = useCallback(
+    (fileId: string, cellId: string) => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells || yCells.length <= 1) return;
+      for (let i = 0; i < yCells.length; i++) {
+        if (yCells.get(i).get('id') === cellId) {
+          yCells.delete(i, 1);
+          break;
+        }
+      }
+    },
+    [getNotebookCellsArray]
+  );
+
+  const moveNotebookCell = useCallback(
+    (fileId: string, cellId: string, direction: 'up' | 'down') => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells) return;
+      let idx = -1;
+      for (let i = 0; i < yCells.length; i++) {
+        if (yCells.get(i).get('id') === cellId) {
+          idx = i;
+          break;
+        }
+      }
+      if (idx === -1) return;
+      const target = direction === 'up' ? idx - 1 : idx + 1;
+      if (target < 0 || target >= yCells.length) return;
+
+      doc.transact(() => {
+        const current = yCells.get(idx);
+        const clone = new Y.Map<unknown>();
+        clone.set('id', current.get('id'));
+        clone.set('kind', current.get('kind'));
+        const srcClone = new Y.Text();
+        const prevSrc = current.get('source');
+        if (prevSrc instanceof Y.Text && prevSrc.length > 0) {
+          srcClone.insert(0, prevSrc.toString());
+        }
+        clone.set('source', srcClone);
+        clone.set('executionCount', current.get('executionCount'));
+        clone.set('outputsJson', current.get('outputsJson') ?? '[]');
+        yCells.delete(idx, 1);
+        yCells.insert(target, [clone]);
+      });
+    },
+    [doc, getNotebookCellsArray]
+  );
+
+  const setNotebookCellOutputs = useCallback(
+    (fileId: string, cellId: string, outputs: CellOutput[], executionCount: number) => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells) return;
+      for (let i = 0; i < yCells.length; i++) {
+        const c = yCells.get(i);
+        if (c.get('id') === cellId) {
+          doc.transact(() => {
+            c.set('executionCount', executionCount);
+            c.set('outputsJson', JSON.stringify(outputs));
+          });
+          break;
+        }
+      }
+    },
+    [doc, getNotebookCellsArray]
+  );
+
+  const clearAllNotebookOutputs = useCallback(
+    (fileId: string) => {
+      const yCells = getNotebookCellsArray(fileId);
+      if (!yCells) return;
+      doc.transact(() => {
+        for (let i = 0; i < yCells.length; i++) {
+          const c = yCells.get(i);
+          c.set('executionCount', null);
+          c.set('outputsJson', '[]');
+        }
+      });
+    },
+    [doc, getNotebookCellsArray]
+  );
+
+  const getExportableFileContent = useCallback((file: RoomFile): string => {
+    if (file.fileType === 'notebook') {
+      return serializeIpynb(
+        (file.cells ?? []).map((c) => ({
+          id: c.id,
+          kind: c.kind,
+          source: c.source.toString(),
+          executionCount: c.executionCount,
+          outputs: c.outputs,
+        }))
+      );
+    }
+    return file.text.toString();
+  }, []);
 
   const deleteFile = useCallback(
     (fileId: string) => {
@@ -459,9 +694,9 @@ export function useRoom({
       chatArray.push([
         {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          senderId: profile.id,
-          senderName: profile.name,
-          senderColor: profile.color,
+          senderId: effectiveProfile.id,
+          senderName: effectiveProfile.name,
+          senderColor: effectiveProfile.color,
           isHost,
           text: trimmed,
           lineRef,
@@ -470,7 +705,7 @@ export function useRoom({
         },
       ]);
     },
-    [doc, profile, isHost, activeFile?.id]
+    [doc, effectiveProfile, isHost, activeFile?.id]
   );
 
   const claimHostWithSecret = useCallback(
@@ -501,7 +736,8 @@ export function useRoom({
   return {
     doc,
     awareness,
-    profile,
+    profile: effectiveProfile,
+    hasCustomName: Boolean(profile.hasCustomName),
     updateProfile,
     hostSecret,
     isHost,
@@ -518,6 +754,13 @@ export function useRoom({
     activeFileId,
     selectFile,
     createFile,
+    createNotebook,
+    addNotebookCell,
+    deleteNotebookCell,
+    moveNotebookCell,
+    setNotebookCellOutputs,
+    clearAllNotebookOutputs,
+    getExportableFileContent,
     deleteFile,
     setFileLanguage,
     renameFile,
